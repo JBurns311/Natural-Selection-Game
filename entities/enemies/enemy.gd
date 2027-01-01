@@ -1,52 +1,30 @@
 class_name Enemy
 extends CharacterBody2D
 
+# Subcomponent (or future subcomponent) references
 const Attack_scene = preload("res://systems/combat/attack.tscn")
-var active_attack: Attack
+@onready var sprite: AnimatedSprite2D = $AnimatedSprite2D
+@onready var health_bar: ProgressBar = $HealthBar
 
-const max_health = 30
-var health = max_health
-
+# Signals to request a melee or ranged attack
 signal attack_requested
 signal ranged_attack_requested(origin: Vector2, direction: Vector2)
 
-enum Strategy { DIRECT, SPIRAL, ZIGZAG, STATIONARY_RANGE, CIRCLE_RANGE }
-
+# STRATEGIES
 # These are just placeholder strategies.
 # Direct strategy: Go directly towards the player and do melee attacks
 # Spiral strategy: Move in a spiral towards the player and do melee attacks
 # Zigzag strategy: Move in a zigzag pattern towards the player and do melee attacks
 # Stationary ranged strategy: Stay in one place and fire ranged attacks at the player
 # Circling ranged strategy: Circle the player and fire ranged attacks
+enum Strategy { DIRECT, SPIRAL, ZIGZAG, STATIONARY_RANGE, CIRCLE_RANGE }
+# Display names and colors (or color filters really) for the strategies
 const STRATEGY_NAMES := ["Direct", "Spiral", "Zigzag", "Stationary Ranged", "Circling Ranged"]
-
-# Colors (or color filters really) for enemies of each strategy
-const STRATEGY_COLORS := {
-	Strategy.DIRECT: Color.BLUE_VIOLET,
-	Strategy.SPIRAL: Color.BLUE,
-	Strategy.ZIGZAG: Color.SEA_GREEN,
-	Strategy.STATIONARY_RANGE: Color.YELLOW,
-	Strategy.CIRCLE_RANGE: Color.WHITE,
-}
-
-@onready var sprite: AnimatedSprite2D = $AnimatedSprite2D
-@onready var health_bar: ProgressBar = $HealthBar
-
+const STRATEGY_COLORS := [Color.BLUE_VIOLET, Color.BLUE, Color.SEA_GREEN, Color.YELLOW, Color.WHITE]
 # strategy variable defined here
-@export_enum("Direct", "Spiral", "Zigzag", "Stationary Ranged", "Circling Ranged") var strategy: int = Strategy.DIRECT:
-	set(value):
-		strategy = value
-		if is_node_ready():
-			update_strategy_display()
+var strategy : int = Strategy.DIRECT
 
-# Movement, cooldown, and range settings used by the enemy states
-@export var speed: float = 120.0
-@export var attack_range: float = 24.0
-@export var attack_interval: float = 0.7
-@export var ranged_attack_range: float = 270.0
-@export var orbit_radius: float = 150.0
-@export var projectile_speed: float = 180.0
-
+# State machine definitions
 @onready var state_machine: StateMachine = $StateMachine
 @onready var idle_state: State = $StateMachine/EnemyIdle
 @onready var walk_state: State = $StateMachine/EnemyWalk
@@ -54,11 +32,32 @@ const STRATEGY_COLORS := {
 @onready var ranged_state: State = $StateMachine/EnemyRangeAttack
 @onready var damage_state: State = $StateMachine/EnemyDamage
 
+# Start with max health
+const max_health = 30
+var health = 30
+
+# Movement, cooldown, and range settings used by the enemy states
+var speed: float = 120.0
+var attack_range: float = 24.0
+var attack_interval: float = 0.7
+var ranged_attack_range: float = 270.0
+var orbit_radius: float = 150.0
+var projectile_speed: float = 180.0
+
+# Target will be set to the player. 
 var target: Node2D
+
+# Number of hits taken and scored (for calculating enemy fitness)
 var hits_taken: int = 0
 var hits_scored_on_player: int = 0
+
+# Used for calculation in the zigzag strategy
 var approach_time: float = 0.0
+
+# Attack cooldown timer
 var cooldown: float = 0.0
+
+# Array of active projectiles. 
 var projectiles: Array[Attack] = []
 
 func _ready() -> void:
@@ -72,9 +71,6 @@ func update_strategy_display() -> void:
 	sprite.self_modulate = STRATEGY_COLORS[strategy]
 	$StrategyLabel.text = STRATEGY_NAMES[strategy]
 
-func has_target() -> bool:
-	return is_instance_valid(target) and not target.is_queued_for_deletion()
-
 # Both ranged strategies share a state and differ in how they move
 func uses_range() -> bool:
 	return strategy == Strategy.STATIONARY_RANGE or strategy == Strategy.CIRCLE_RANGE
@@ -82,21 +78,34 @@ func uses_range() -> bool:
 # Reuse the slime at a new spawn position with fresh timers and hit counters
 # Input: new spawn location
 func reset_trial(spawn_position: Vector2) -> void:
+	
+	# Free the active projectiles
 	for projectile in projectiles:
 		if is_instance_valid(projectile):
 			projectile.queue_free()
 	projectiles.clear()
-	clear_active_attack()
+	
+	# Reset enemy health
 	health = max_health
 	health_bar.value = health
+	
+	# Make the enemy visible
 	show()
+	
+	# Reset state machine
 	state_machine.set_physics_process(true)
 	if state_machine._current_state != idle_state:
 		state_machine.change_state(idle_state)
+		
+	# Reset enemy's position to spawn position with zero velocity
 	global_position = spawn_position
 	velocity = Vector2.ZERO
+	
+	# Reset hits taken and scored
 	hits_taken = 0
 	hits_scored_on_player = 0
+	
+	# Reset approach time and cooldown
 	approach_time = 0.0
 	cooldown = 0.0
 
@@ -123,12 +132,11 @@ func try_attack(ranged: bool) -> void:
 	if cooldown > 0.0:
 		return
 	cooldown = attack_interval
-	clear_active_attack()
 	
 	# Create the attack box
 	var attack := Attack_scene.instantiate() as Attack
 	add_child(attack)
-	attack.connect("area_entered", _on_attack_area_entered.bind(attack))
+	attack.area_entered.connect(_on_attack_area_entered.bind(attack))
 	attack.enable_collisions()
 	
 	# Create the collision shape for the attack
@@ -162,24 +170,19 @@ func try_attack(ranged: bool) -> void:
 		ranged_attack_requested.emit(global_position, direction)
 	else:
 		attack.global_position = global_position + direction * attack_range * 0.5
-		active_attack = attack
 		get_tree().create_timer(0.5, false, true).timeout.connect(attack.queue_free)
 		attack_requested.emit()
 		
 func _on_attack_area_entered(area: Area2D, attack: Attack) -> void:
-	if not attack.is_queued_for_deletion() and area is HealthComponent and area.get_parent() == target:
+	if area is HealthComponent and area.get_parent() == target:
 		record_hit_scored()
 		attack.queue_free()
-
-func clear_active_attack() -> void:
-	if is_instance_valid(active_attack):
-		active_attack.queue_free()
-	active_attack = null
 
 func _on_hitbox_area_entered(area: Area2D) -> void:
 	if area is Attack and health > 0:
 		process_attack(area)
 
+# Take a hit from the player
 func process_attack(attack: Attack) -> void:
 	hits_taken += 1
 	health = max(health - attack.power, 0)
@@ -191,7 +194,6 @@ func process_attack(attack: Attack) -> void:
 		if state_machine._current_state != damage_state:
 			state_machine.change_state(damage_state)
 	else:
-		clear_active_attack()
 		velocity = Vector2.ZERO
 		hide()
 		# Keep the defeated slime in the roster so the controller can score and reset it.

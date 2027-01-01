@@ -4,9 +4,6 @@ extends State
 # Chase until melee range
 func physics_update(delta: float) -> void:
 	var enemy := parent as Enemy
-	if not enemy.has_target():
-		state_transition.emit(enemy.idle_state)
-		return
 	if enemy.uses_range():
 		state_transition.emit(enemy.ranged_state)
 		return

@@ -13,6 +13,7 @@ const Neural_net = preload("res://entities/enemies/enemy_neural_net.gd")
 # if GUI wants to access them
 var enemies: Array[Enemy] = []
 
+# Array of neural nets for each enemy
 var nn_array: Array[Neural_net] = []
 
 # Current generation number
@@ -58,6 +59,7 @@ func _start_generation() -> void:
 		var enemy := enemies[index]
 		enemy.reset_trial(spawn)
 		enemy.strategy = nn_array[index].choose_strategy(225.0 / 400.0)
+		enemy.update_strategy_display()
 
 
 # Advance the trial timer

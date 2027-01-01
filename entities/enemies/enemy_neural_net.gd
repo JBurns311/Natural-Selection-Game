@@ -1,7 +1,7 @@
-
 class_name enemy_neural_net
 extends RefCounted
 
+# Number of outputs of the neural net
 const OUTPUT_COUNT := 5
 
 # very simple "neural net" for now
@@ -9,6 +9,7 @@ const OUTPUT_COUNT := 5
 var weights := PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0])
 var biases := PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0])
 
+# Choose a strategy based on highest output from neural net
 func choose_strategy(distance_input: float) -> int:
 	
 	# Score the strategies
